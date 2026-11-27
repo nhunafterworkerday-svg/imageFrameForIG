@@ -40,8 +40,10 @@ canvas{width:100%;height:auto;border-radius:6px;display:block;background:repeati
   <div class="row"><b>สัดส่วนรูป</b><div class="chips" id="ar">
     <button class="chip on" data-v="0">ตามรูป</button><button class="chip" data-v="43">4:3</button><button class="chip" data-v="1">1:1</button><button class="chip" data-v="0.8">4:5</button><button class="chip" data-v="0.5625">9:16</button></div></div>
   <div class="row hide" id="rz"><b><span>ขนาดภาพบนพื้นหลัง</span><span id="zv">90%</span></b><input id="z" type="range" min="30" max="100" step="1" value="90"></div>
+  <div class="row"><b><span>ความมนของมุมภาพ</span><span id="rv">0%</span></b><input id="rd" type="range" min="0" max="40" step="0.5" value="0"></div>
   <div class="row"><b>สีกรอบ / พื้นหลัง</b><div class="chips" id="col">
     <button class="chip on" data-v="#ffffff">ขาว</button><button class="chip" data-v="#f3ecdc">ครีม</button><button class="chip" data-v="#111111">ดำ</button></div></div>
+  <div class="row"><b><span>แสงรั่วแบบฟิล์ม</span><span id="lv">80%</span></b><input id="li" type="range" min="10" max="100" step="1" value="80"><div class="chips" style="margin-top:8px"><button class="chip" id="lk">🎞 สุ่มแสงรั่ว</button><button class="chip" id="lc">ล้างแสง</button></div></div>
   <button class="btn" id="go">สร้างรูปเพื่อบันทึก</button>
 </div>
 <div class="card hide" id="out">
@@ -60,16 +62,53 @@ function draw(c,x,full){
   var s=full?Math.min(1,MAX/Math.max(W,H)):Math.min(1,1000/Math.max(W,H));
   c.width=Math.round(W*s);c.height=Math.round(H*s);
   x.fillStyle=col;x.fillRect(0,0,c.width,c.height);
-  x.drawImage(img,Math.round((W-w)/2*s),Math.round((H-h)/2*s),Math.round(w*s),Math.round(h*s));
+  var pw=Math.round(w*s),ph=Math.round(h*s),px=Math.round((W-w)/2*s),py=Math.round((H-h)/2*s);
+  var rad=parseFloat($("rd").value)/100*Math.min(pw,ph);
+  x.save();x.beginPath();
+  x.moveTo(px+rad,py);x.arcTo(px+pw,py,px+pw,py+ph,rad);x.arcTo(px+pw,py+ph,px,py+ph,rad);x.arcTo(px,py+ph,px,py,rad);x.arcTo(px,py,px+pw,py,rad);x.closePath();x.clip();
+  x.drawImage(img,px,py,pw,ph);
+  x.restore();
+  if(leak)drawLeak(c,x);
 }
-function upd(){if(!img)return;$("bv").textContent=$("b").value+"%";$("zv").textContent=$("z").value+"%";$("rb").classList.toggle("hide",!!ar);$("rz").classList.toggle("hide",!ar);draw(cv,ctx,false)}
+function upd(){if(!img)return;$("bv").textContent=$("b").value+"%";$("zv").textContent=$("z").value+"%";$("rv").textContent=$("rd").value+"%";$("rb").classList.toggle("hide",!!ar);$("rz").classList.toggle("hide",!ar);draw(cv,ctx,false)}
 $("f").onchange=function(e){
   var f=e.target.files[0];if(!f)return;
   var u=URL.createObjectURL(f),i=new Image();
   i.onload=function(){img=i;$("ctl").classList.remove("hide");$("out").classList.add("hide");upd()};
   i.src=u;
 };
-$("b").oninput=upd;$("z").oninput=upd;
+$("b").oninput=upd;$("z").oninput=upd;$("rd").oninput=upd;
+var leak=null,P=['255,120,30','255,70,40','255,190,70','255,90,150','255,150,60'];
+function pick(){return P[Math.floor(Math.random()*P.length)]}
+function gen(){
+  var n=2+Math.floor(Math.random()*3),L={blobs:[],s:null};
+  for(var i=0;i<n;i++){
+    var e=Math.floor(Math.random()*4),t=Math.random(),x,y;
+    if(e==0){x=-0.05+Math.random()*0.15;y=t}else if(e==1){x=0.9+Math.random()*0.15;y=t}else if(e==2){x=t;y=-0.05+Math.random()*0.15}else{x=t;y=0.9+Math.random()*0.15}
+    L.blobs.push({x:x,y:y,r:0.25+Math.random()*0.5,c:pick(),a:0.55+Math.random()*0.45});
+  }
+  if(Math.random()<0.6)L.s={x:Math.random(),w:0.06+Math.random()*0.18,c:pick(),a:0.35+Math.random()*0.4,t:(Math.random()-0.5)*0.5};
+  leak=L;
+}
+function drawLeak(c,x){
+  var W=c.width,H=c.height,M=Math.max(W,H),a=parseFloat($('li').value)/100,dark=col==='#111111';
+  x.save();x.globalCompositeOperation=dark?'screen':'source-over';x.globalAlpha=dark?a:a*0.8;
+  leak.blobs.forEach(function(b){
+    var bx=b.x*W,by=b.y*H,g=x.createRadialGradient(bx,by,0,bx,by,b.r*M);
+    g.addColorStop(0,'rgba('+b.c+','+b.a+')');g.addColorStop(0.45,'rgba('+b.c+','+(b.a*0.45)+')');g.addColorStop(1,'rgba('+b.c+',0)');
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+  });
+  if(leak.s){
+    var s=leak.s,g2;x.translate(W/2,H/2);x.rotate(s.t);x.translate(-W/2,-H/2);
+    g2=x.createLinearGradient((s.x-s.w/2)*W,0,(s.x+s.w/2)*W,0);
+    g2.addColorStop(0,'rgba('+s.c+',0)');g2.addColorStop(0.5,'rgba('+s.c+','+s.a+')');g2.addColorStop(1,'rgba('+s.c+',0)');
+    x.fillStyle=g2;x.fillRect(-W,-H,3*W,3*H);
+  }
+  x.restore();
+}
+$('lk').onclick=function(){gen();upd()};
+$('lc').onclick=function(){leak=null;upd()};
+$('li').oninput=function(){$('lv').textContent=this.value+'%';upd()};
 function chips(id,fn){$(id).onclick=function(e){var t=e.target.closest(".chip");if(!t)return;
   [].forEach.call($(id).children,function(c){c.classList.remove("on")});t.classList.add("on");fn(t.dataset.v);upd()}}
 chips("ar",function(v){ar=parseFloat(v)});chips("col",function(v){col=v});
